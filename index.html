@@ -39,7 +39,7 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 <section class="panel">
 <div class="section-head"><span class="step">1</span><h3>Choose your video</h3></div>
 <div class="upload"><div class="arrow">⇧</div><strong>Select a video from your device</strong><p>MP4, WebM or MOV · No fixed upload size limit</p><label for="file" style="display:block;margin:16px 0 8px">Tap here to choose a video</label><input id="file" type="file" accept="video/*,.mp4,.webm,.mov" aria-label="Choose video from phone"></div>
-<video id="video" controls playsinline preload="auto" hidden></video>
+<video id="video" controls playsinline preload="metadata" hidden></video>
 <div id="openProgressWrap" hidden style="margin-top:14px"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;color:#d7def4"><span id="openProgressText">Opening video…</span><strong id="openPercent">0%</strong></div><div class="progress"><span id="openProgressBar"></span></div></div>
 <p id="fileInfo" class="note">Choose a video to get started. Large files may take longer and depend on your device memory and browser.</p>
 </section>
@@ -81,7 +81,7 @@ function updateBufferedProgress(){
   if(!selectedFile||!Number.isFinite(video.duration)||video.duration<=0)return;
   let buffered=0;
   try{for(let i=0;i<video.buffered.length;i++)buffered=Math.max(buffered,video.buffered.end(i));}catch(e){}
-  if(buffered>0)setOpenProgress(65+Math.min(25,buffered/video.duration*25),'Loading video data…');
+  if(buffered>0)setOpenProgress(78,'Preparing video preview…');
 }
 function revokeOutputs(){for(const url of exportUrls)URL.revokeObjectURL(url);exportUrls=[];$('downloads').replaceChildren();}
 function setReady(ready){
