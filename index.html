@@ -5,8 +5,9 @@
 </style></head><body><main><header><div class="logo">▶</div><div><h1>ClipFinder</h1><div class="note" style="color:var(--muted)">Find a moment. Make a clip.</div></div></header>
 <p>Add a video file from your device or a direct MP4/WebM file URL. Use videos you own or have permission to edit.</p>
 <section class="panel"><h2>1. Add your video</h2><label for="videoLink">Direct video file URL (MP4 or WebM)</label><div class="grid"><input id="videoLink" type="url" placeholder="https://example.com/video.mp4"><button id="loadLink" class="secondary" type="button">Load link</button></div><p class="note">A TikTok, YouTube, Instagram or Facebook webpage link is not a direct video file. Those links need an authorised video-processing service, which is not connected yet.</p><label for="file">Or choose a video from your device</label><input id="file" type="file" accept="video/mp4,video/webm,video/quicktime,video/*"><video id="video" controls playsinline preload="metadata"></video><p class="note">Your selected file stays in this browser; it is not uploaded to a server.</p></section>
+<section class="panel"><h2>Send a social-media link</h2><p>Paste a link to a video you own or have permission to edit. ClipFinder can save the request, but automatic analysis and clip creation are not active until the video-processing worker is connected.</p><label for="socialLink">TikTok, YouTube, Instagram or Facebook link</label><input id="socialLink" type="url" placeholder="https://…"><div style="margin-top:12px"><button id="submitSocial" type="button">Submit video link</button></div><p id="socialStatus" class="status" role="status" aria-live="polite">Your request status will appear here.</p></section>
 <section class="panel"><h2>2. Choose your clip</h2><div class="grid"><div><label for="start">Start time (seconds)</label><input id="start" type="number" min="0" step=".1" value="0"></div><div><label for="end">End time (seconds, max 120 seconds after start)</label><input id="end" type="number" min="1" step=".1" value="30"></div></div><p class="note">Choose a section up to 2 minutes long.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button id="preview" class="secondary" disabled>Preview selection</button><button id="export" disabled>Export clip (WebM)</button></div><p id="status" class="status" role="status" aria-live="polite">Choose a video to begin.</p><a id="download" hidden>Download your clip</a></section>
-<section class="panel"><h2>Current limitations</h2><p>This version can load compatible local video files or direct video-file URLs, manually trim a section and export WebM where the browser supports it. It does not yet analyse social-media links or automatically detect highlights. TikTok, YouTube, Instagram and Facebook page links cannot be treated as direct MP4 files.</p></section>
+<section class="panel"><h2>Current status</h2><p>Local video trimming and WebM export work in supported browsers. Social-media links can now be submitted and saved as processing requests. Automatic AI highlight detection, rendering and downloadable social-link clips are not live yet because a separate authorised video-processing worker still needs to be connected.</p></section>
 </main><script>
 const $=id=>document.getElementById(id),v=$('video');let currentObjectUrl=null,loadTimer=null,loadToken=0;
 function setStatus(message){$('status').textContent=message;}
@@ -20,4 +21,32 @@ $('file').addEventListener('change',()=>{const f=$('file').files&&$('file').file
 function range(){const s=Number($('start').value),e=Number($('end').value);if(!Number.isFinite(s)||!Number.isFinite(e)||s<0||e<=s||e-s>120||!Number.isFinite(v.duration)||e>v.duration)throw Error('Choose valid start and end times within the video. Clip length must not exceed 120 seconds.');return{s,e};}
 $('preview').addEventListener('click',async()=>{try{const r=range();v.currentTime=r.s;await v.play();setStatus('Previewing the selected section.');}catch(e){setStatus(e.message||'Could not preview this section.');}});
 $('export').addEventListener('click',async()=>{let stream=null,rec=null,timer=null;try{const r=range();if(!window.MediaRecorder||(!v.captureStream&&!v.mozCaptureStream))throw Error('This browser does not support video export. Try Chrome or another supported browser.');if(v.readyState<2)throw Error('Wait until the video has loaded before exporting.');if(Math.abs(v.currentTime-r.s)>.05){await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Video seek timed out. Try again.')),10000);v.addEventListener('seeked',()=>{clearTimeout(timeout);resolve();},{once:true});v.currentTime=r.s;});}stream=(v.captureStream||v.mozCaptureStream).call(v);const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));if(!mime)throw Error('WebM export is not supported by this browser.');const chunks=[];rec=new MediaRecorder(stream,{mimeType:mime});rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};const done=new Promise((resolve,reject)=>{rec.onstop=resolve;rec.onerror=()=>reject(Error('Export failed. Try another browser.'));});rec.start(250);await v.play();setStatus('Exporting your selected clip…');timer=setTimeout(()=>{v.pause();if(rec&&rec.state!=='inactive')rec.stop();},(r.e-r.s)*1000);await done;if(!chunks.length)throw Error('No video data was recorded. Try Chrome or a different video file.');const blob=new Blob(chunks,{type:mime}),href=URL.createObjectURL(blob),a=$('download');a.href=href;a.download='clipfinder-clip.webm';a.textContent='Download your clip';a.hidden=false;setStatus('Export complete. Your clip is ready to download.');}catch(e){setStatus(e.message||'Could not export this clip.');if(rec&&rec.state!=='inactive')rec.stop();}finally{if(timer)clearTimeout(timer);if(stream)stream.getTracks().forEach(t=>t.stop());}});
+
+// Submit a creator-authorised social video link to the ClipFinder request API.
+$('submitSocial').addEventListener('click', async () => {
+  const input = $('socialLink');
+  const button = $('submitSocial');
+  const status = $('socialStatus');
+  const url = input.value.trim();
+  if (!url) { status.textContent = 'Paste a video link first.'; return; }
+  button.disabled = true;
+  status.textContent = 'Submitting your link…';
+  try {
+    const response = await fetch('https://cbfhmikyeiufizurmuzk.supabase.co/functions/v1/clip-request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': 'sb_publishable_7cJVQubocirCYJ9YYq8Rrw_A78UFVzM'
+      },
+      body: JSON.stringify({ url })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not submit this link.');
+    status.textContent = 'Request saved (' + result.request.id + '). Status: awaiting video processor. Automatic clipping is not active yet.';
+  } catch (error) {
+    status.textContent = error.message || 'Could not submit this link. Please try again.';
+  } finally {
+    button.disabled = false;
+  }
+});
 </script></body></html>
