@@ -23,8 +23,24 @@ function range(){const s=Number($('start').value),e=Number($('end').value);if(!N
 $('findMoments').addEventListener('click', async () => {
   const button = $('findMoments');
   if (!selectedFile) {
-    setStatus('For automatic moment detection, first choose a video file from your device. Direct social-media links are not accessible to this browser-based detector yet.');
-    return;
+    const raw = $('videoLink').value.trim();
+    if (!raw) {
+      setStatus('Choose a video file or enter a direct video-file URL first. Social-media page links cannot be analysed directly by this browser.');
+      return;
+    }
+    try {
+      const parsed = new URL(raw);
+      if (!/\\.(mp4|webm|mov)(\\?|#|$)/i.test(parsed.pathname + parsed.search)) throw Error();
+      setStatus('Fetching the direct video file for audio analysis…');
+      const response = await fetch(parsed.href);
+      if (!response.ok) throw Error();
+      const blob = await response.blob();
+      if (!blob.type.startsWith('video/') && !/\\.(mp4|webm|mov)$/i.test(parsed.pathname)) throw Error();
+      selectedFile = new File([blob], 'clipfinder-source-video', { type: blob.type || 'video/mp4' });
+    } catch {
+      setStatus('This video host blocks browser access, or the URL is not a direct video file. Try selecting a video file from your device.');
+      return;
+    }
   }
   if (!Number.isFinite(v.duration) || v.duration < 5) {
     setStatus('Wait for the video to finish loading before finding moments.');
