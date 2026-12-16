@@ -66,7 +66,7 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 'use strict';
 const $=id=>document.getElementById(id);
 const video=$('video'),fileInput=$('file');
-let selectedFile=null,objectUrl=null,clipRanges=[],exportUrls=[],busy=false,previewStop=null;
+let selectedFile=null,objectUrl=null,clipRanges=[],exportUrls=[],busy=false,previewStop=null,openTimer=null;
 const MAX_CLIP_SECONDS=120;
 function say(id,msg){$(id).textContent=msg;}
 let openPercent=0;
@@ -93,20 +93,30 @@ fileInput.addEventListener('change',()=>{
   revokeOutputs();clipRanges=[];selectedFile=null;setReady(false);
   if(!file.type.startsWith('video/')&&!/\.(mp4|webm|mov|m4v)$/i.test(file.name)){say('status','Please select a video file (MP4, WebM or MOV).');fileInput.value='';return;}
   selectedFile=file;openPercent=0;setOpenProgress(2,'Preparing video…');
+  if(openTimer)clearTimeout(openTimer);
   if(objectUrl)URL.revokeObjectURL(objectUrl);
-  objectUrl=URL.createObjectURL(file);video.pause();video.src=objectUrl;video.hidden=false;video.load();setOpenProgress(8,'Opening video…');
+  objectUrl=URL.createObjectURL(file);video.pause();video.src=objectUrl;video.hidden=false;video.load();setOpenProgress(8,'Reading video information…');
   $('fileInfo').textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MB';
-  say('status','Opening video… please wait.');say('exportStatus','');
+  say('status','Reading video information from your device…');say('exportStatus','');
+  openTimer=setTimeout(()=>{
+    if(selectedFile===file&&!Number.isFinite(video.duration)){
+      $('openProgressText').textContent='Video is taking too long to open';
+      $('openPercent').textContent='—';
+      say('status','Your browser has not read this video yet. Try opening it in Chrome, or choose an MP4 (H.264) copy. Very large or unsupported files may not open on this phone.');
+    }
+  },15000);
 });
 function finishVideoLoad(){
   if(!selectedFile||!Number.isFinite(video.duration)||video.duration<=0)return false;
+  if(openTimer){clearTimeout(openTimer);openTimer=null;}
   $('start').value='0';$('end').value=Math.min(MAX_CLIP_SECONDS,video.duration).toFixed(1);
-  setReady(true);say('status','Video loaded successfully. Duration: '+Math.floor(video.duration/60)+'m '+Math.floor(video.duration%60)+'s. Choose the number of clips.');
+  setReady(true);setOpenProgress(100,'Video opened successfully');
+  say('status','Video loaded successfully. Duration: '+Math.floor(video.duration/60)+'m '+Math.floor(video.duration%60)+'s. Choose the number of clips.');
   return true;
 }
 video.addEventListener('progress',updateBufferedProgress);
 video.addEventListener('loadeddata',()=>{if(selectedFile)setOpenProgress(90,'Video data loaded…');});
-video.addEventListener('canplay',()=>{if(selectedFile){setOpenProgress(100,'Video opened successfully');}});
+video.addEventListener('canplay',()=>{if(selectedFile){finishVideoLoad();setOpenProgress(100,'Video opened successfully');}});
 video.addEventListener('loadedmetadata',()=>{
   if(!selectedFile)return;
   setOpenProgress(70,'Video information loaded…');
