@@ -38,7 +38,7 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 <section class="panel promo"><span class="pill">PRIVATE</span>Your video is processed locally in your browser. It is not uploaded to ClipFinder or stored on a server.</section>
 <section class="panel">
 <div class="section-head"><span class="step">1</span><h3>Choose your video</h3></div>
-<div class="upload"><div class="arrow">⇧</div><strong>Select a video from your device</strong><p>MP4, WebM or MOV · Maximum 150 MB</p><label for="file" style="text-decoration:underline;text-align:center;cursor:pointer">Choose video file</label><input id="file" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"></div>
+<div class="upload"><div class="arrow">⇧</div><strong>Select a video from your device</strong><p>MP4, WebM or MOV · Maximum 100 MB for phone stability</p><button id="chooseVideo" type="button">Choose video from phone</button><input id="file" type="file" accept="video/*,.mp4,.webm,.mov" hidden></div>
 <video id="video" controls playsinline preload="metadata" hidden></video>
 <p id="fileInfo" class="note">Choose a video to get started. For best results, use a video with clear audio.</p>
 </section>
@@ -52,8 +52,10 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 <section class="panel">
 <div class="section-head"><span class="step">3</span><h3>Preview and adjust your clip</h3></div>
 <div class="grid"><div><label for="start">Start (seconds)</label><input id="start" type="number" min="0" step="0.1" value="0" disabled></div><div><label for="end">End (seconds)</label><input id="end" type="number" min="0.1" step="0.1" value="30" disabled></div></div>
-<p class="note">Your clip must be between 1 and 120 seconds.</p>
-<div class="actions"><button id="preview" class="secondary" type="button" disabled>Preview clip</button><button id="export" type="button" disabled>Export clip</button></div>
+<p class="note">Each clip is up to 2 minutes. Choose how many separate clips to create.</p>
+<label for="clipCount">How many clips do you want?</label><select id="clipCount" disabled style="width:100%;padding:14px;border-radius:12px;background:#101a35;color:white;border:1px solid #344267;font:inherit"><option value="1">1 clip</option><option value="2">2 clips</option><option value="3">3 clips</option><option value="4">4 clips</option><option value="5">5 clips</option></select>
+<div class="actions"><button id="preview" class="secondary" type="button" disabled>Preview selected clip</button><button id="export" type="button" disabled>Export all clips</button></div>
+<div id="downloads" class="status" aria-live="polite"></div>
 <p id="exportStatus" class="status" role="status" aria-live="polite"></p><a id="download" hidden>Download your clip</a>
 </section>
 <section class="panel"><h3>Works without a server</h3><p class="note">Video selection, audio analysis, preview and WebM export happen on your device. Keep this page open while processing. Large videos may take longer, and your browser must support Web Audio and MediaRecorder.</p></section>
@@ -62,197 +64,138 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const video=$('video');
-const fileInput=$('file');
-let selectedFile=null, objectUrl=null, previewStopHandler=null, exportUrl=null, exporting=false;
-const MAX_BYTES=150*1024*1024;
-function status(message){$('status').textContent=message;}
-function exportStatus(message){$('exportStatus').textContent=message;}
+const video=$('video'),fileInput=$('file');
+let selectedFile=null,objectUrl=null,clipRanges=[],exportUrls=[],busy=false,previewStop=null;
+const MAX_BYTES=100*1024*1024,MAX_CLIP_SECONDS=120;
+function say(id,msg){$(id).textContent=msg;}
+function revokeOutputs(){for(const url of exportUrls)URL.revokeObjectURL(url);exportUrls=[];$('downloads').replaceChildren();}
 function setReady(ready){
-  $('findMoments').disabled=!ready;
-  $('start').disabled=!ready;
-  $('end').disabled=!ready;
-  $('preview').disabled=!ready;
-  $('export').disabled=!ready;
+  $('findMoments').disabled=!ready;$('start').disabled=!ready;$('end').disabled=!ready;
+  $('preview').disabled=!ready;$('export').disabled=!ready;$('clipCount').disabled=!ready;
 }
-function clearDownload(){
-  $('download').hidden=true;
-  if(exportUrl){URL.revokeObjectURL(exportUrl);exportUrl=null;}
-}
-function loadSelectedFile(file){
-  if(!file)return;
-  clearDownload();
-  if(!file.type.startsWith('video/')&&!/\.(mp4|webm|mov)$/i.test(file.name)){
-    status('That file does not look like a supported video. Choose an MP4, WebM or MOV file.');
-    return;
-  }
-  if(file.size>MAX_BYTES){
-    status('This video is larger than 150 MB. Choose a smaller video to avoid your phone running out of memory.');
-    return;
-  }
+$('chooseVideo').addEventListener('click',()=>fileInput.click());
+fileInput.addEventListener('change',()=>{
+  const file=fileInput.files&&fileInput.files[0];if(!file)return;
+  revokeOutputs();clipRanges=[];selectedFile=null;setReady(false);
+  if(file.size>MAX_BYTES){say('status','This file is over 100 MB. Please choose a smaller video so your phone can process it.');fileInput.value='';return;}
+  if(!file.type.startsWith('video/')&&!/\.(mp4|webm|mov|m4v)$/i.test(file.name)){say('status','Please select a video file (MP4, WebM or MOV).');fileInput.value='';return;}
   selectedFile=file;
   if(objectUrl)URL.revokeObjectURL(objectUrl);
-  objectUrl=URL.createObjectURL(file);
-  video.hidden=false;
-  video.src=objectUrl;
-  video.load();
-  setReady(false);
-  $('fileInfo').textContent=file.name+' · '+(file.size/1024/1024).toFixed(1)+' MB';
-  status('Loading video…');
-  exportStatus('');
-}
-fileInput.addEventListener('change',()=>loadSelectedFile(fileInput.files&&fileInput.files[0]));
+  objectUrl=URL.createObjectURL(file);video.pause();video.src=objectUrl;video.hidden=false;video.load();
+  $('fileInfo').textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MB';
+  say('status','Opening video… please wait.');say('exportStatus','');
+});
 video.addEventListener('loadedmetadata',()=>{
-  if(!Number.isFinite(video.duration)||video.duration<=0){setReady(false);status('Could not read this video duration. Try another MP4 or WebM file.');return;}
-  $('start').value='0';
-  $('end').value=Math.min(30,video.duration).toFixed(1);
-  setReady(true);
-  status('Video ready · '+Math.floor(video.duration/60)+'m '+Math.floor(video.duration%60)+'s. Tap Find best moments.');
+  if(!selectedFile)return;
+  if(!Number.isFinite(video.duration)||video.duration<=0){say('status','This video format could not be read. Try an MP4 video.');return;}
+  $('start').value='0';$('end').value=Math.min(MAX_CLIP_SECONDS,video.duration).toFixed(1);
+  setReady(true);say('status','Video loaded successfully. Duration: '+Math.floor(video.duration/60)+'m '+Math.floor(video.duration%60)+'s. Choose the number of clips.');
 });
-video.addEventListener('error',()=>{
-  setReady(false);
-  status('Your browser could not open this video format. Try an MP4 video or a different file.');
-});
-function getRange(){
-  const start=Number($('start').value),end=Number($('end').value);
-  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>120||end>video.duration+0.05)throw Error('Choose a valid range between 1 and 120 seconds within your video.');
-  return {start,end};
+video.addEventListener('error',()=>{if(selectedFile){setReady(false);say('status','Your browser could not open this file. Try an MP4 (H.264) video.');}});
+function rangeFromInputs(){
+ const start=Number($('start').value),end=Number($('end').value);
+ if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>MAX_CLIP_SECONDS||end>video.duration+.1)throw Error('Set a valid clip range. Each clip can be up to 2 minutes and must fit inside your video.');
+ return {start,end};
 }
-function seekTo(seconds){
-  return new Promise((resolve,reject)=>{
-    if(Math.abs(video.currentTime-seconds)<0.05){resolve();return;}
-    const timeout=setTimeout(()=>{cleanup();reject(Error('The video could not seek to that point. Try again.'));},12000);
-    const done=()=>{cleanup();resolve();};
-    const cleanup=()=>{clearTimeout(timeout);video.removeEventListener('seeked',done);};
-    video.addEventListener('seeked',done,{once:true});
-    video.currentTime=seconds;
-  });
-}
+function seek(seconds){return new Promise((resolve,reject)=>{
+ if(Math.abs(video.currentTime-seconds)<.04){resolve();return;}
+ let timer=setTimeout(()=>{video.removeEventListener('seeked',done);reject(Error('Could not seek in this video.'));},15000);
+ function done(){clearTimeout(timer);resolve();}
+ video.addEventListener('seeked',done,{once:true});video.currentTime=seconds;
+});}
 $('findMoments').addEventListener('click',async()=>{
-  if(!selectedFile||!Number.isFinite(video.duration)){status('Choose a video and wait for it to finish loading.');return;}
-  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-  if(!AudioContextClass){status('Audio analysis is not supported in this browser. Please use Chrome.');return;}
-  const button=$('findMoments');
-  button.disabled=true;
-  $('progressWrap').hidden=false;
-  $('progressBar').style.width='8%';
-  status('Reading your video audio…');
-  let context=null;
-  try{
-    context=new AudioContextClass();
-    const data=await selectedFile.arrayBuffer();
-    $('progressBar').style.width='30%';
-    const decoded=await context.decodeAudioData(data);
-    const rate=decoded.sampleRate;
-    const channels=decoded.numberOfChannels;
-    const total=decoded.length;
-    const block=Math.max(1,Math.floor(rate*2));
-    const energies=[];
-    for(let offset=0;offset<total;offset+=block){
-      const finish=Math.min(total,offset+block);
-      let sum=0,count=0;
-      for(let channel=0;channel<channels;channel++){
-        const samples=decoded.getChannelData(channel);
-        for(let i=offset;i<finish;i+=8){const sample=samples[i];sum+=sample*sample;count++;}
-      }
-      energies.push(Math.sqrt(sum/Math.max(1,count)));
-      if(energies.length%100===0)await new Promise(resolve=>setTimeout(resolve,0));
-    }
-    $('progressBar').style.width='75%';
-    if(!energies.length)throw Error('No audio was found in this video.');
-    const clipSeconds=Math.min(120,video.duration,Math.max(12,Math.min(45,video.duration/4)));
-    const windowCount=Math.max(1,Math.ceil(clipSeconds/2));
-    const prefix=[0],prefixSq=[0];
-    for(const energy of energies){prefix.push(prefix[prefix.length-1]+energy);prefixSq.push(prefixSq[prefixSq.length-1]+energy*energy);}
-    let bestIndex=0,bestScore=-Infinity;
-    const last=Math.max(0,energies.length-windowCount);
-    for(let i=0;i<=last;i++){
-      const n=Math.min(windowCount,energies.length-i);
-      const mean=(prefix[i+n]-prefix[i])/n;
-      const meanSq=(prefixSq[i+n]-prefixSq[i])/n;
-      const variation=Math.sqrt(Math.max(0,meanSq-mean*mean));
-      const score=mean+variation*0.35;
-      if(score>bestScore){bestScore=score;bestIndex=i;}
-    }
-    const start=Math.min(bestIndex*2,Math.max(0,video.duration-clipSeconds));
-    $('start').value=start.toFixed(1);
-    $('end').value=Math.min(video.duration,start+clipSeconds).toFixed(1);
-    $('progressBar').style.width='100%';
-    status('Suggested moment found at '+Math.floor(start/60)+':'+String(Math.floor(start%60)).padStart(2,'0')+'. Preview it below.');
-  }catch(error){
-    status(error&&error.message?error.message:'Could not analyse this video. Try an MP4 with an audio track.');
-  }finally{
-    if(context){try{await context.close();}catch(e){}}
-    button.disabled=false;
-    setTimeout(()=>$('progressWrap').hidden=true,900);
-  }
+ if(!selectedFile||!Number.isFinite(video.duration)){say('status','Choose a video and wait until it says Video loaded successfully.');return;}
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(!AC){say('status','Audio analysis is not supported in this browser. Please use Chrome.');return;}
+ const button=$('findMoments');button.disabled=true;$('progressWrap').hidden=false;$('progressBar').style.width='5%';
+ say('status','Analysing audio on your phone. Keep this page open…');
+ let ctx;
+ try{
+   ctx=new AC();const raw=await selectedFile.arrayBuffer();$('progressBar').style.width='25%';
+   const decoded=await ctx.decodeAudioData(raw);
+   const step=2,samples=decoded.getChannelData(0),rate=decoded.sampleRate,total=decoded.duration;
+   const energies=[];
+   for(let t=0;t<total;t+=step){
+     const from=Math.floor(t*rate),to=Math.min(samples.length,Math.floor((t+step)*rate));
+     let sum=0,count=0;for(let i=from;i<to;i+=8){sum+=samples[i]*samples[i];count++;}
+     energies.push(Math.sqrt(sum/Math.max(1,count)));
+     if(energies.length%150===0)await new Promise(r=>setTimeout(r,0));
+   }
+   if(!energies.length)throw Error('No audio track was found. This tool needs a video with sound.');
+   $('progressBar').style.width='70%';
+   const wanted=Math.min(5,Number($('clipCount').value)||1);
+   const length=Math.min(MAX_CLIP_SECONDS,video.duration);
+   const bins=Math.max(1,Math.ceil(length/step)),candidates=[];
+   for(let i=0;i<energies.length;i+=Math.max(1,Math.floor(bins/4))){
+     const slice=energies.slice(i,Math.min(energies.length,i+bins));if(!slice.length)continue;
+     const avg=slice.reduce((a,b)=>a+b,0)/slice.length;
+     const peak=Math.max(...slice);
+     candidates.push({start:i*step,end:Math.min(video.duration,i*step+length),score:avg+peak*.15});
+   }
+   candidates.sort((a,b)=>b.score-a.score);
+   const chosen=[];
+   for(const c of candidates){
+     if(chosen.every(x=>c.start>=x.end||c.end<=x.start))chosen.push(c);
+     if(chosen.length===wanted)break;
+   }
+   if(!chosen.length)throw Error('Could not find a suitable section.');
+   clipRanges=chosen.sort((a,b)=>a.start-b.start);
+   $('start').value=clipRanges[0].start.toFixed(1);$('end').value=clipRanges[0].end.toFixed(1);
+   $('progressBar').style.width='100%';
+   say('status','Found '+clipRanges.length+' suggested clip(s). Each is up to 2 minutes. Preview the first one or export all.');
+ }catch(e){say('status',(e&&e.message)||'Analysis failed. Try a smaller MP4 video with audio.');}
+ finally{if(ctx)try{await ctx.close();}catch(e){}button.disabled=false;setTimeout(()=>$('progressWrap').hidden=true,1000);}
 });
+$('clipCount').addEventListener('change',()=>{clipRanges=[];say('status','Clip count changed. Tap Find best moments again to create the new number of suggestions.');});
 $('preview').addEventListener('click',async()=>{
-  try{
-    const range=getRange();
-    if(previewStopHandler)video.removeEventListener('timeupdate',previewStopHandler);
-    await seekTo(range.start);
-    previewStopHandler=()=>{if(video.currentTime>=range.end){video.pause();video.removeEventListener('timeupdate',previewStopHandler);previewStopHandler=null;status('Preview finished.');}};
-    video.addEventListener('timeupdate',previewStopHandler);
-    await video.play();
-    status('Previewing selected clip…');
-  }catch(error){status(error.message||'Could not preview this clip.');}
+ try{
+  const r=rangeFromInputs();if(previewStop)video.removeEventListener('timeupdate',previewStop);
+  await seek(r.start);previewStop=()=>{if(video.currentTime>=r.end){video.pause();video.removeEventListener('timeupdate',previewStop);previewStop=null;say('status','Preview finished.');}};
+  video.addEventListener('timeupdate',previewStop);await video.play();say('status','Previewing selected clip…');
+ }catch(e){say('status',e.message||'Preview could not start.');}
 });
+async function recordRange(r,index){
+ const capture=video.captureStream||video.mozCaptureStream;
+ if(!window.MediaRecorder||!capture)throw Error('This browser cannot export video. Please open ClipFinder in the latest Chrome browser.');
+ const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+ if(!mime)throw Error('Your browser does not support WebM export.');
+ video.pause();await seek(r.start);
+ const stream=capture.call(video),chunks=[];
+ let recorder;
+ try{
+  recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:12000000,audioBitsPerSecond:192000});
+  const stopped=new Promise((resolve,reject)=>{
+   recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+   recorder.onstop=resolve;recorder.onerror=()=>reject(Error('Video export failed. Try a shorter clip.'));
+  });
+  recorder.start(500);await video.play();
+  say('exportStatus','Exporting clip '+index+'… keep this page open.');
+  await new Promise((resolve,reject)=>{
+   const timeout=setTimeout(()=>{cleanup();resolve();},(r.end-r.start)*1000+10000);
+   const cleanup=()=>{clearTimeout(timeout);video.removeEventListener('timeupdate',check);};
+   const check=()=>{if(video.currentTime>=r.end){cleanup();resolve();}};
+   video.addEventListener('timeupdate',check);
+   video.addEventListener('ended',()=>{cleanup();resolve();},{once:true});
+   video.play().catch(err=>{cleanup();reject(err);});
+  });
+  video.pause();if(recorder.state!=='inactive')recorder.stop();await stopped;
+  const blob=new Blob(chunks,{type:mime});if(!blob.size)throw Error('The exported clip was empty.');
+  return blob;
+ }finally{stream.getTracks().forEach(t=>t.stop());}
+}
 $('export').addEventListener('click',async()=>{
-  if(exporting)return;
-  let stream=null,recorder=null,stopTimer=null;
-  try{
-    const range=getRange();
-    if(!window.MediaRecorder||(!video.captureStream&&!video.mozCaptureStream))throw Error('Video export is not supported in this browser. Try Chrome on your phone.');
-    const mimeType=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
-    if(!mimeType)throw Error('This browser cannot export WebM video. Try Chrome.');
-    exporting=true;
-    $('export').disabled=true;
-    clearDownload();
-    exportStatus('Preparing your clip…');
-    video.pause();
-    await seekTo(range.start);
-    stream=(video.captureStream||video.mozCaptureStream).call(video);
-    const chunks=[];
-    recorder=new MediaRecorder(stream,{mimeType});
-    const finished=new Promise((resolve,reject)=>{
-      recorder.ondataavailable=event=>{if(event.data&&event.data.size)chunks.push(event.data);};
-      recorder.onstop=resolve;
-      recorder.onerror=()=>reject(Error('The browser stopped recording unexpectedly.'));
-    });
-    recorder.start(500);
-    await video.play();
-    exportStatus('Exporting… keep this page open.');
-    const stop=()=>{
-      if(recorder&&recorder.state!=='inactive'){video.pause();recorder.stop();}
-    };
-    const onTime=()=>{if(video.currentTime>=range.end)stop();};
-    video.addEventListener('timeupdate',onTime);
-    stopTimer=setTimeout(stop,(range.end-range.start)*1000+5000);
-    await finished;
-    video.removeEventListener('timeupdate',onTime);
-    if(!chunks.length)throw Error('No video data was recorded. Try another video.');
-    const blob=new Blob(chunks,{type:mimeType});
-    if(!blob.size)throw Error('The exported clip is empty. Please try again.');
-    exportUrl=URL.createObjectURL(blob);
-    const link=$('download');
-    link.href=exportUrl;
-    link.download='clipfinder-'+Date.now()+'.webm';
-    link.textContent='↓ Download your clip ('+(blob.size/1024/1024).toFixed(1)+' MB)';
-    link.hidden=false;
-    exportStatus('Your clip is ready. Tap Download your clip.');
-  }catch(error){
-    exportStatus(error&&error.message?error.message:'Could not export this clip. Try Chrome.');
-    if(recorder&&recorder.state!=='inactive'){try{recorder.stop();}catch(e){}}
-  }finally{
-    if(stopTimer)clearTimeout(stopTimer);
-    if(stream)stream.getTracks().forEach(track=>track.stop());
-    exporting=false;
-    $('export').disabled=!selectedFile;
+ if(busy)return;
+ try{
+  let ranges=clipRanges.length?clipRanges:[rangeFromInputs()];
+  if(ranges.length>5)ranges=ranges.slice(0,5);
+  busy=true;$('export').disabled=true;$('findMoments').disabled=true;$('downloads').replaceChildren();revokeOutputs();
+  for(let i=0;i<ranges.length;i++){
+   const blob=await recordRange(ranges[i],i+1),url=URL.createObjectURL(blob);exportUrls.push(url);
+   const link=document.createElement('a');link.href=url;link.download='clipfinder-clip-'+(i+1)+'.webm';link.textContent='Download clip '+(i+1)+' · '+(blob.size/1048576).toFixed(1)+' MB';link.style.display='block';link.style.padding='12px 0';$('downloads').appendChild(link);
   }
+  say('exportStatus','All '+ranges.length+' clip(s) are ready. Tap each download link.');
+ }catch(e){say('exportStatus',(e&&e.message)||'Export failed. Try a shorter video or Chrome.');}
+ finally{busy=false;$('export').disabled=!selectedFile;$('findMoments').disabled=!selectedFile;}
 });
-window.addEventListener('beforeunload',()=>{
-  if(objectUrl)URL.revokeObjectURL(objectUrl);
-  if(exportUrl)URL.revokeObjectURL(exportUrl);
-});
+window.addEventListener('beforeunload',()=>{if(objectUrl)URL.revokeObjectURL(objectUrl);revokeOutputs();});
 </script></body></html>
