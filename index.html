@@ -38,7 +38,7 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 <section class="panel promo"><span class="pill">PRIVATE</span>Your video is processed locally in your browser. It is not uploaded to ClipFinder or stored on a server.</section>
 <section class="panel">
 <div class="section-head"><span class="step">1</span><h3>Choose your video</h3></div>
-<div class="upload"><div class="arrow">⇧</div><strong>Select a video from your device</strong><p>MP4, WebM or MOV · Maximum 100 MB for phone stability</p><button id="chooseVideo" type="button">Choose video from phone</button><input id="file" type="file" accept="video/*,.mp4,.webm,.mov" hidden></div>
+<div class="upload"><div class="arrow">⇧</div><strong>Select a video from your device</strong><p>MP4, WebM or MOV · Maximum 100 MB for phone stability</p><label for="file" style="display:block;margin:16px 0 8px">Tap here to choose a video</label><input id="file" type="file" accept="video/*,.mp4,.webm,.mov" aria-label="Choose video from phone"></div>
 <video id="video" controls playsinline preload="metadata" hidden></video>
 <p id="fileInfo" class="note">Choose a video to get started. For best results, use a video with clear audio.</p>
 </section>
@@ -73,7 +73,6 @@ function setReady(ready){
   $('findMoments').disabled=!ready;$('start').disabled=!ready;$('end').disabled=!ready;
   $('preview').disabled=!ready;$('export').disabled=!ready;$('clipCount').disabled=!ready;
 }
-$('chooseVideo').addEventListener('click',()=>fileInput.click());
 fileInput.addEventListener('change',()=>{
   const file=fileInput.files&&fileInput.files[0];if(!file)return;
   revokeOutputs();clipRanges=[];selectedFile=null;setReady(false);
