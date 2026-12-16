@@ -56,7 +56,7 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 <p class="note">Each clip is up to 2 minutes. Choose how many separate clips to create.</p>
 <label for="clipCount">How many clips do you want?</label><select id="clipCount" disabled style="width:100%;padding:14px;border-radius:12px;background:#101a35;color:white;border:1px solid #344267;font:inherit"><option value="1">1 clip</option><option value="2">2 clips</option><option value="3">3 clips</option><option value="4">4 clips</option><option value="5">5 clips</option></select>
 <div class="actions"><button id="preview" class="secondary" type="button" disabled>Preview selected clip</button><button id="export" type="button" disabled>Export all clips</button></div>
-<div id="downloads" class="status" aria-live="polite"></div>
+<div id="downloads" aria-live="polite" style="margin-top:12px"></div>
 <p id="exportStatus" class="status" role="status" aria-live="polite"></p><a id="download" hidden>Download your clip</a>
 </section>
 <section class="panel"><h3>Works without a server</h3><p class="note">Video selection, audio analysis, preview and WebM export happen on your device. Keep this page open while processing. Large videos may take longer, and your browser must support Web Audio and MediaRecorder.</p></section>
@@ -226,7 +226,10 @@ $('export').addEventListener('click',async()=>{
   busy=true;$('export').disabled=true;$('findMoments').disabled=true;$('downloads').replaceChildren();revokeOutputs();
   for(let i=0;i<ranges.length;i++){
    const blob=await recordRange(ranges[i],i+1),url=URL.createObjectURL(blob);exportUrls.push(url);
-   const link=document.createElement('a');link.href=url;link.download='clipfinder-clip-'+(i+1)+'.webm';link.textContent='Download clip '+(i+1)+' · '+(blob.size/1048576).toFixed(1)+' MB';link.style.display='block';link.style.padding='12px 0';$('downloads').appendChild(link);
+   const card=document.createElement('div');card.style.cssText='border:1px solid #344267;border-radius:14px;padding:12px;margin:14px 0;background:#0b1430';
+   const heading=document.createElement('strong');heading.textContent='Clip '+(i+1)+' · '+(blob.size/1048576).toFixed(1)+' MB';heading.style.display='block';heading.style.marginBottom='8px';card.appendChild(heading);
+   const clipPreview=document.createElement('video');clipPreview.controls=true;clipPreview.playsInline=true;clipPreview.preload='metadata';clipPreview.src=url;clipPreview.style.cssText='display:block;width:100%;max-height:360px;object-fit:contain;background:#02040b;border-radius:10px;margin:8px 0';clipPreview.setAttribute('aria-label','Preview clip '+(i+1));card.appendChild(clipPreview);
+   const link=document.createElement('a');link.href=url;link.download='clipfinder-clip-'+(i+1)+'.webm';link.textContent='Download clip '+(i+1);link.style.display='inline-block';link.style.padding='12px 0';card.appendChild(link);$('downloads').appendChild(card);
   }
   say('exportStatus','All '+ranges.length+' clip(s) are ready. Tap each download link.');
  }catch(e){say('exportStatus',(e&&e.message)||'Export failed. Try a shorter video or Chrome.');}
