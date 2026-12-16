@@ -39,7 +39,8 @@ footer{text-align:center;color:#7985a8;font-size:12px;padding:20px 0}
 <section class="panel">
 <div class="section-head"><span class="step">1</span><h3>Choose your video</h3></div>
 <div class="upload"><div class="arrow">⇧</div><strong>Select a video from your device</strong><p>MP4, WebM or MOV · No fixed upload size limit</p><label for="file" style="display:block;margin:16px 0 8px">Tap here to choose a video</label><input id="file" type="file" accept="video/*,.mp4,.webm,.mov" aria-label="Choose video from phone"></div>
-<video id="video" controls playsinline preload="metadata" hidden></video>
+<video id="video" controls playsinline preload="auto" hidden></video>
+<div id="openProgressWrap" hidden style="margin-top:14px"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;color:#d7def4"><span id="openProgressText">Opening video…</span><strong id="openPercent">0%</strong></div><div class="progress"><span id="openProgressBar"></span></div></div>
 <p id="fileInfo" class="note">Choose a video to get started. Large files may take longer and depend on your device memory and browser.</p>
 </section>
 <section class="panel">
@@ -68,6 +69,20 @@ const video=$('video'),fileInput=$('file');
 let selectedFile=null,objectUrl=null,clipRanges=[],exportUrls=[],busy=false,previewStop=null;
 const MAX_CLIP_SECONDS=120;
 function say(id,msg){$(id).textContent=msg;}
+let openPercent=0;
+function setOpenProgress(value,label){
+  openPercent=Math.max(openPercent,Math.min(100,Math.round(value)));
+  $('openProgressWrap').hidden=false;
+  $('openPercent').textContent=openPercent+'%';
+  $('openProgressBar').style.width=openPercent+'%';
+  $('openProgressText').textContent=label||'Opening video…';
+}
+function updateBufferedProgress(){
+  if(!selectedFile||!Number.isFinite(video.duration)||video.duration<=0)return;
+  let buffered=0;
+  try{for(let i=0;i<video.buffered.length;i++)buffered=Math.max(buffered,video.buffered.end(i));}catch(e){}
+  if(buffered>0)setOpenProgress(65+Math.min(25,buffered/video.duration*25),'Loading video data…');
+}
 function revokeOutputs(){for(const url of exportUrls)URL.revokeObjectURL(url);exportUrls=[];$('downloads').replaceChildren();}
 function setReady(ready){
   $('findMoments').disabled=!ready;$('start').disabled=!ready;$('end').disabled=!ready;
@@ -77,9 +92,9 @@ fileInput.addEventListener('change',()=>{
   const file=fileInput.files&&fileInput.files[0];if(!file)return;
   revokeOutputs();clipRanges=[];selectedFile=null;setReady(false);
   if(!file.type.startsWith('video/')&&!/\.(mp4|webm|mov|m4v)$/i.test(file.name)){say('status','Please select a video file (MP4, WebM or MOV).');fileInput.value='';return;}
-  selectedFile=file;
+  selectedFile=file;openPercent=0;setOpenProgress(2,'Preparing video…');
   if(objectUrl)URL.revokeObjectURL(objectUrl);
-  objectUrl=URL.createObjectURL(file);video.pause();video.src=objectUrl;video.hidden=false;video.load();
+  objectUrl=URL.createObjectURL(file);video.pause();video.src=objectUrl;video.hidden=false;video.load();setOpenProgress(8,'Opening video…');
   $('fileInfo').textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MB';
   say('status','Opening video… please wait.');say('exportStatus','');
 });
@@ -89,15 +104,19 @@ function finishVideoLoad(){
   setReady(true);say('status','Video loaded successfully. Duration: '+Math.floor(video.duration/60)+'m '+Math.floor(video.duration%60)+'s. Choose the number of clips.');
   return true;
 }
+video.addEventListener('progress',updateBufferedProgress);
+video.addEventListener('loadeddata',()=>{if(selectedFile)setOpenProgress(90,'Video data loaded…');});
+video.addEventListener('canplay',()=>{if(selectedFile){setOpenProgress(100,'Video opened successfully');}});
 video.addEventListener('loadedmetadata',()=>{
   if(!selectedFile)return;
-  if(finishVideoLoad())return;
+  setOpenProgress(70,'Video information loaded…');
+  if(finishVideoLoad()){setOpenProgress(100,'Video opened successfully');return;}
   say('status','Duration is showing 00:00. Checking whether the video can still be opened…');
   video.addEventListener('durationchange',finishVideoLoad,{once:false});
   video.addEventListener('loadeddata',finishVideoLoad,{once:false});
   video.addEventListener('canplay',finishVideoLoad,{once:false});
 });
-video.addEventListener('error',()=>{if(selectedFile){setReady(false);say('status','This video file could not be decoded by your browser. Try exporting or saving it as MP4 (H.264).');}});
+video.addEventListener('error',()=>{if(selectedFile){setReady(false);$('openProgressText').textContent='Could not open this video';$('openPercent').textContent='—';say('status','This video file could not be decoded by your browser. Try exporting or saving it as MP4 (H.264).');}});
 function rangeFromInputs(){
  const start=Number($('start').value),end=Number($('end').value);
  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>MAX_CLIP_SECONDS||end>video.duration+.1)throw Error('Set a valid clip range. Each clip can be up to 2 minutes and must fit inside your video.');
