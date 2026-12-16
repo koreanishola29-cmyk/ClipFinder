@@ -84,13 +84,21 @@ fileInput.addEventListener('change',()=>{
   $('fileInfo').textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MB';
   say('status','Opening video… please wait.');say('exportStatus','');
 });
-video.addEventListener('loadedmetadata',()=>{
-  if(!selectedFile)return;
-  if(!Number.isFinite(video.duration)||video.duration<=0){say('status','This video format could not be read. Try an MP4 video.');return;}
+function finishVideoLoad(){
+  if(!selectedFile||!Number.isFinite(video.duration)||video.duration<=0)return false;
   $('start').value='0';$('end').value=Math.min(MAX_CLIP_SECONDS,video.duration).toFixed(1);
   setReady(true);say('status','Video loaded successfully. Duration: '+Math.floor(video.duration/60)+'m '+Math.floor(video.duration%60)+'s. Choose the number of clips.');
+  return true;
+}
+video.addEventListener('loadedmetadata',()=>{
+  if(!selectedFile)return;
+  if(finishVideoLoad())return;
+  say('status','Duration is showing 00:00. Checking whether the video can still be opened…');
+  video.addEventListener('durationchange',finishVideoLoad,{once:false});
+  video.addEventListener('loadeddata',finishVideoLoad,{once:false});
+  video.addEventListener('canplay',finishVideoLoad,{once:false});
 });
-video.addEventListener('error',()=>{if(selectedFile){setReady(false);say('status','Your browser could not open this file. Try an MP4 (H.264) video.');}});
+video.addEventListener('error',()=>{if(selectedFile){setReady(false);say('status','This video file could not be decoded by your browser. Try exporting or saving it as MP4 (H.264).');}});
 function rangeFromInputs(){
  const start=Number($('start').value),end=Number($('end').value);
  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>MAX_CLIP_SECONDS||end>video.duration+.1)throw Error('Set a valid clip range. Each clip can be up to 2 minutes and must fit inside your video.');
